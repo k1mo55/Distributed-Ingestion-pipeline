@@ -25,7 +25,7 @@ class MessageConsumer(ABC):
         pass
     
     @abstractmethod
-    async def cosnume(self , handler: MessageHandler ) -> None :
+    async def consume(self , handler: MessageHandler ) -> None :
         pass
     
     @abstractmethod
