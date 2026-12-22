@@ -7,5 +7,7 @@ class IngestionJob(BaseModel):
     document_id : UUID
     file_name:str
     created_at: datetime = Field(
-    default_factory=lambda: datetime.now(timezone.utc)
-    )
+    default_factory=lambda: datetime.now(timezone.utc) )
+    
+    bucket_name : str
+    object_key: str

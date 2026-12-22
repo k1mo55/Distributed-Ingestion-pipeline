@@ -15,6 +15,27 @@ services:
       - rabbitmq_data:/var/lib/rabbitmq
 
     restart: unless-stopped
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: ingestion-rustfs
+
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+
+    volumes:
+      - rustfs_data:/data
+
+    command: ["/data"]
+    restart: unless-stopped
 
 volumes:
   rabbitmq_data:
+  rustfs_data:
