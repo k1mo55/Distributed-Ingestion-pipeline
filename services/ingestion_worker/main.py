@@ -1,24 +1,33 @@
-from fastapi import FastAPI, Request
-from .handler import handle_message
 import os
 from dotenv import load_dotenv
 from shared.messaging.rabbitmq import RabbitMQConsumer
 import asyncio
-
+from shared.storage.s3 import S3Storage
+from .handler import IngestionWorker
 load_dotenv()
 async def main():
     consumer = RabbitMQConsumer(
         url=os.environ["RABBITMQ_URL"],
         queue_name="ingestion_jobs"
     )
-
+    storage = S3Storage(
+        endpoint_url= os.environ["S3_ENDPOINT_URL"] ,
+        access_key=  os.environ["S3_ACCESS_KEY"] ,
+        secret_key= os.environ["S3_SECRET_KEY"] ,
+    )
+    ingestionWorker  = IngestionWorker(
+        storage = storage
+    )
     try:
         await consumer.connect()
         print("Waiting for ingestion jobs...")
-        await consumer.consume(handle_message)
+        await consumer.consume(ingestionWorker.handle_message)
 
     finally:
-        await consumer.close()
+        try:
+            await consumer.close()
+        finally:
+            await storage.close()
 
 
 if __name__ == "__main__":
