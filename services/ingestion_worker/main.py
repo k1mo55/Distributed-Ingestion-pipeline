@@ -4,7 +4,11 @@ from shared.messaging.rabbitmq import RabbitMQConsumer
 import asyncio
 from shared.storage.s3 import S3Storage
 from .handler import IngestionWorker
+from .pipeline import IngestionPipeline
+from .chunkers.fixed_size import FixedSizeChunker
+from .parsers.pypdf import PypdfParser
 load_dotenv()
+
 async def main():
     consumer = RabbitMQConsumer(
         url=os.environ["RABBITMQ_URL"],
@@ -15,8 +19,15 @@ async def main():
         access_key=  os.environ["S3_ACCESS_KEY"] ,
         secret_key= os.environ["S3_SECRET_KEY"] ,
     )
+    parser = PypdfParser()
+    chunker = FixedSizeChunker()
+    pipeline = IngestionPipeline(
+        parser=parser , 
+        chunker=chunker ,
+        storage=storage
+    )
     ingestionWorker  = IngestionWorker(
-        storage = storage
+        pipeline=pipeline
     )
     try:
         await consumer.connect()
