@@ -5,16 +5,25 @@ from shared.storage.base import ObjectStorage
 from shared.schemas.ingestion_job import IngestionJob
 from tempfile import TemporaryDirectory
 from .schemas.chunk import Chunk
+from .schemas.embedded_chunk import EmbeddedChunk
+from .clients.embeddings.base import EmbeddingClient
 import asyncio
 
 class IngestionPipeline:
     
-    def __init__(self , parser: DocumentParser , chunker: DocumentChunker , storage : ObjectStorage ):
+    def __init__(self , parser: DocumentParser , chunker: DocumentChunker , storage : ObjectStorage , 
+                embedding_client: EmbeddingClient  , batch_size: int = 32
+                ):
         self.parser = parser
         self.chunker = chunker
         self.storage = storage
+        self.embedding_client = embedding_client
+        self.batch_size = batch_size
+        if batch_size <= 0:
+            raise ValueError("Batch size must be greater than zero")
         
-    async def run( self , job: IngestionJob ) ->list[Chunk] :
+    
+    async def run( self , job: IngestionJob ) -> list[EmbeddedChunk] :
         with TemporaryDirectory() as temp_dir:
             destination = Path(temp_dir) / "original.pdf"
             await self.storage.download(
@@ -32,5 +41,27 @@ class IngestionPipeline:
                 self.chunker.chunk,
                 document=document
             )
-            return chunks
+        embedded_chunk = await self._embed_chunks(
+                chunks=chunks
+        )
+
+        return embedded_chunk
         
+    
+    async def _embed_chunks( self, chunks: list[Chunk] ) -> list[EmbeddedChunk]:
+            embedded_chunk : list[EmbeddedChunk] = []
+            for i in range(0 , len(chunks) , self.batch_size):
+                batch = chunks[i:i + self.batch_size]
+                texts = [chunk.text for chunk in batch]
+                embeddings = await self.embedding_client.embed(
+                    texts = texts
+                )
+                for chunk , embedding in zip( batch , embeddings , strict = True):
+                    embedded_chunk.append(
+                        EmbeddedChunk(
+                            chunk=chunk ,
+                            embedding=embedding
+                        )
+                    )
+            
+            return embedded_chunk

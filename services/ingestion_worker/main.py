@@ -7,6 +7,7 @@ from .handler import IngestionWorker
 from .pipeline import IngestionPipeline
 from .chunkers.fixed_size import FixedSizeChunker
 from .parsers.pypdf import PypdfParser
+from .clients.embeddings.tei import TeiClient
 load_dotenv()
 
 async def main():
@@ -21,10 +22,14 @@ async def main():
     )
     parser = PypdfParser()
     chunker = FixedSizeChunker()
+    tei_client = TeiClient(
+        os.environ["TEI_BASE_URL"]
+    )
     pipeline = IngestionPipeline(
         parser=parser , 
         chunker=chunker ,
-        storage=storage
+        storage=storage ,
+        embedding_client= tei_client
     )
     ingestionWorker  = IngestionWorker(
         pipeline=pipeline
@@ -38,7 +43,10 @@ async def main():
         try:
             await consumer.close()
         finally:
-            await storage.close()
+            try:
+                await tei_client.close()
+            finally:
+                await storage.close()
 
 
 if __name__ == "__main__":

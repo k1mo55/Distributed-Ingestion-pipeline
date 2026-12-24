@@ -8,10 +8,10 @@ class IngestionWorker:
     async def handle_message(self , message: bytes) -> None:
         job = IngestionJob.model_validate_json(message)
 
-        chunks = await self.pipeline.run(
+        embedded_chunks = await self.pipeline.run(
             job=job
         )
         
         print(f"Document ID: {job.document_id}")
-        print(f"Generated chunks: {len(chunks)}")
+        print(f"Embedded chunks: {len(embedded_chunks)}")
         
