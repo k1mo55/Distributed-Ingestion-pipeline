@@ -35,6 +35,7 @@ services:
 
     command: ["/data"]
     restart: unless-stopped
+
   qdrant:
     image: qdrant/qdrant
     container_name: qdrant
@@ -42,7 +43,37 @@ services:
       - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+  tei:
+    image: ghcr.io/huggingface/text-embeddings-inference:86-1.10
+    container_name: embedding-service
+
+    ports:
+      - "127.0.0.1:8080:80"
+
+    volumes:
+      - tei_data:/data
+
+    command:
+      - "--model-id"
+      - "BAAI/bge-small-en-v1.5"
+      - "--max-batch-tokens"
+      - "4096"
+
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+    restart: unless-stopped
+
 volumes:
   rabbitmq_data:
   rustfs_data:
   qdrant_data:
+  tei_data:
+    external: true
+    name: tei-data
