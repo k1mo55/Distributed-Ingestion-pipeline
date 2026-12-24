@@ -7,18 +7,20 @@ from tempfile import TemporaryDirectory
 from .schemas.chunk import Chunk
 from .schemas.embedded_chunk import EmbeddedChunk
 from .clients.embeddings.base import EmbeddingClient
+from .clients.vector_db.base import VectorDb
 import asyncio
 
 class IngestionPipeline:
     
     def __init__(self , parser: DocumentParser , chunker: DocumentChunker , storage : ObjectStorage , 
-                embedding_client: EmbeddingClient  , batch_size: int = 32
+                embedding_client: EmbeddingClient  , vectordb_client : VectorDb ,batch_size: int = 32
                 ):
         self.parser = parser
         self.chunker = chunker
         self.storage = storage
         self.embedding_client = embedding_client
         self.batch_size = batch_size
+        self.vectordb_client = vectordb_client
         if batch_size <= 0:
             raise ValueError("Batch size must be greater than zero")
         
@@ -44,7 +46,9 @@ class IngestionPipeline:
         embedded_chunk = await self._embed_chunks(
                 chunks=chunks
         )
-
+        await self.vectordb_client.upsert(
+            chunks= embedded_chunk
+        )
         return embedded_chunk
         
     

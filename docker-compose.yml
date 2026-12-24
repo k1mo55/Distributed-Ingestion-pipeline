@@ -35,7 +35,14 @@ services:
 
     command: ["/data"]
     restart: unless-stopped
-
+  qdrant:
+    image: qdrant/qdrant
+    container_name: qdrant
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
 volumes:
   rabbitmq_data:
   rustfs_data:
+  qdrant_data:

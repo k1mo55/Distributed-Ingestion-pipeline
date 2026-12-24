@@ -8,6 +8,7 @@ from .pipeline import IngestionPipeline
 from .chunkers.fixed_size import FixedSizeChunker
 from .parsers.pypdf import PypdfParser
 from .clients.embeddings.tei import TeiClient
+from .clients.vector_db.qdrant import QdrantClient
 load_dotenv()
 
 async def main():
@@ -25,16 +26,22 @@ async def main():
     tei_client = TeiClient(
         os.environ["TEI_BASE_URL"]
     )
+    vectordb_client = QdrantClient(
+        os.environ["QDRANT_BASE_URL"] , 
+        collection_name = "ingestion_chunks"
+    )
     pipeline = IngestionPipeline(
         parser=parser , 
         chunker=chunker ,
         storage=storage ,
-        embedding_client= tei_client
+        embedding_client= tei_client , 
+        vectordb_client=vectordb_client
     )
     ingestionWorker  = IngestionWorker(
         pipeline=pipeline
     )
     try:
+        await vectordb_client.connect()
         await consumer.connect()
         print("Waiting for ingestion jobs...")
         await consumer.consume(ingestionWorker.handle_message)
@@ -44,9 +51,12 @@ async def main():
             await consumer.close()
         finally:
             try:
-                await tei_client.close()
+                await vectordb_client.close()
             finally:
-                await storage.close()
+                try:
+                    await tei_client.close()
+                finally:
+                    await storage.close()
 
 
 if __name__ == "__main__":
