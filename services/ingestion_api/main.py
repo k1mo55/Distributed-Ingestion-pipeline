@@ -6,7 +6,9 @@ from shared.messaging.rabbitmq import RabbitMQPublisher
 from .schemas import IngestionResponse
 from .service import IngestionService
 from shared.storage.s3 import S3Storage
-
+from shared.repositories.postgres import PostgresDocumentRepository
+from shared.database.session import Database 
+from shared.schemas.document_record import DocumentRecord
 
 load_dotenv()
 
@@ -21,20 +23,27 @@ async def lifespan(app: FastAPI):
         access_key=  os.environ["S3_ACCESS_KEY"] ,
         secret_key= os.environ["S3_SECRET_KEY"] ,
     )
-    
+    db = Database(url=os.environ["POSTGRES_URL"])
+    document_repository = PostgresDocumentRepository(
+        session_factory=db.session_factory
+    )
     try:
         await publisher.connect()
         app.state.service = IngestionService(
             publisher=publisher ,
             storage= storage ,
-            bucket_name = os.environ["S3_BUCKET"]
+            bucket_name = os.environ["S3_BUCKET"] , 
+            document_repository= document_repository
         )
         yield
     finally:
         try:
             await publisher.close()
         finally:
-            await storage.close()
+            try:
+                await storage.close()
+            finally:
+                await db.close()
 
 app = FastAPI(lifespan=lifespan)
 
@@ -50,6 +59,15 @@ async def ingest(pdf:UploadFile , request :Request ) -> IngestionResponse:
         pdf.filename , 
         pdf.file
     )
+    if isinstance(result, DocumentRecord):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Document already registered",
+                "document_id": str(result.document_id),
+                "status": result.status.value
+            }
+        )
     return IngestionResponse(
         job_id = result.job_id , 
         document_id=result.document_id
