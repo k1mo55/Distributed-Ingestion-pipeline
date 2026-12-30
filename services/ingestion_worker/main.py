@@ -9,6 +9,8 @@ from .chunkers.fixed_size import FixedSizeChunker
 from .parsers.pypdf import PypdfParser
 from .clients.embeddings.tei import TeiClient
 from .clients.vector_db.qdrant import QdrantClient
+from shared.repositories.postgres import PostgresDocumentRepository
+from shared.database.session import Database
 load_dotenv()
 
 async def main():
@@ -30,12 +32,19 @@ async def main():
         os.environ["QDRANT_BASE_URL"] , 
         collection_name = "ingestion_chunks"
     )
+    db = Database(
+        os.environ["POSTGRES_URL"]
+    )
+    document_repo = PostgresDocumentRepository(
+        session_factory = db.session_factory
+    )
     pipeline = IngestionPipeline(
         parser=parser , 
         chunker=chunker ,
         storage=storage ,
         embedding_client= tei_client , 
-        vectordb_client=vectordb_client
+        vectordb_client=vectordb_client , 
+        document_repository = document_repo
     )
     ingestionWorker  = IngestionWorker(
         pipeline=pipeline
@@ -56,8 +65,10 @@ async def main():
                 try:
                     await tei_client.close()
                 finally:
-                    await storage.close()
-
+                    try:
+                        await storage.close()
+                    finally:
+                        await db.close()
 
 if __name__ == "__main__":
     asyncio.run(main())

@@ -3,8 +3,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from shared.schemas.document_record import DocumentRecord , DocumentStatus
 from sqlalchemy.dialects.postgresql import insert
 from ..database.models.document import DocumentModel
-from sqlalchemy import select
-from sqlalchemy import update
+from sqlalchemy import select , update
 from uuid import UUID
 
 class PostgresDocumentRepository(DocumentRepository):
@@ -67,5 +66,18 @@ class PostgresDocumentRepository(DocumentRepository):
             
             return updated_id is not None
 
-
-        
+    async def get_by_id(self, document_id: UUID ) -> DocumentRecord | None:
+        async with self.session_factory() as  session:
+            stmt = (
+                select(DocumentModel).
+                where(
+                    DocumentModel.document_id == document_id
+                )
+            )
+            result = await session.execute(stmt)
+            document = result.scalar_one_or_none()
+            if document is None:
+                return None
+            return DocumentRecord.model_validate(
+                document , from_attributes=True
+            )
