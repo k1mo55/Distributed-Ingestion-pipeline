@@ -10,6 +10,7 @@ from .clients.embeddings.base import EmbeddingClient
 from .clients.vector_db.base import VectorDb
 from shared.repositories.base import DocumentRepository
 from shared.schemas.document_record import DocumentStatus , DocumentRecord
+from shared.utils.hashing import calculate_text_hash
 
 import asyncio
 
@@ -95,19 +96,43 @@ class IngestionPipeline:
         
     
     async def _embed_chunks( self, chunks: list[Chunk] ) -> list[EmbeddedChunk]:
-            embedded_chunk : list[EmbeddedChunk] = []
-            for i in range(0 , len(chunks) , self.batch_size):
-                batch = chunks[i:i + self.batch_size]
-                texts = [chunk.text for chunk in batch]
+        embedding_cache: dict[str, list[float]] = {}
+        embedded_chunks: list[EmbeddedChunk] = []
+
+        for i in range(0, len(chunks), self.batch_size):
+            batch = chunks[i : i + self.batch_size]
+
+            missing_texts: dict[str, str] = {}
+            batch_hashes: list[str] = []
+
+            # 1. Identify missing embeddings
+            for chunk in batch:
+                content_hash = calculate_text_hash(chunk.text)
+                batch_hashes.append(content_hash)
+
+                if content_hash not in embedding_cache:
+                    missing_texts[content_hash] = chunk.text
+
+            # 2. Generate embeddings for unique missing texts
+            if missing_texts:
                 embeddings = await self.embedding_client.embed(
-                    texts = texts
+                    texts=list(missing_texts.values())
                 )
-                for chunk , embedding in zip( batch , embeddings , strict = True):
-                    embedded_chunk.append(
-                        EmbeddedChunk(
-                            chunk=chunk ,
-                            embedding=embedding
-                        )
+
+                for content_hash, embedding in zip(
+                    missing_texts.keys(), embeddings, strict=True
+                ):
+                    embedding_cache[content_hash] = embedding
+
+            # 3. Assign embeddings to original chunks
+            for chunk, content_hash in zip(
+                batch, batch_hashes, strict=True
+            ):
+                embedded_chunks.append(
+                    EmbeddedChunk(
+                        chunk=chunk,
+                        embedding=embedding_cache[content_hash]
                     )
-            
-            return embedded_chunk
+                )
+
+        return embedded_chunks
