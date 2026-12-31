@@ -11,14 +11,14 @@ from .clients.vector_db.base import VectorDb
 from shared.repositories.base import DocumentRepository
 from shared.schemas.document_record import DocumentStatus , DocumentRecord
 from shared.utils.hashing import calculate_text_hash
-
+from .clients.cache.base import EmbeddingCache
 import asyncio
 
 class IngestionPipeline:
     
     def __init__(self , parser: DocumentParser , chunker: DocumentChunker , storage : ObjectStorage , 
                 embedding_client: EmbeddingClient  , vectordb_client : VectorDb ,document_repository : DocumentRepository ,
-                batch_size: int = 32 
+                embedding_config_id: str ,embedding_cache : EmbeddingCache ,batch_size: int = 32 
                 ):
         self.parser = parser
         self.chunker = chunker
@@ -27,6 +27,8 @@ class IngestionPipeline:
         self.batch_size = batch_size
         self.vectordb_client = vectordb_client
         self.document_repository = document_repository
+        self.embedding_config_id = embedding_config_id
+        self.embedding_cache = embedding_cache
         if batch_size <= 0:
             raise ValueError("Batch size must be greater than zero")
         
@@ -96,43 +98,59 @@ class IngestionPipeline:
         
     
     async def _embed_chunks( self, chunks: list[Chunk] ) -> list[EmbeddedChunk]:
-        embedding_cache: dict[str, list[float]] = {}
+        local_cache: dict[str, list[float]] = {}
         embedded_chunks: list[EmbeddedChunk] = []
-
+        
         for i in range(0, len(chunks), self.batch_size):
-            batch = chunks[i : i + self.batch_size]
-
+            batch = chunks[i:i + self.batch_size]
+            
+            batch_keys: list[str] = []
             missing_texts: dict[str, str] = {}
-            batch_hashes: list[str] = []
-
-            # 1. Identify missing embeddings
             for chunk in batch:
                 content_hash = calculate_text_hash(chunk.text)
-                batch_hashes.append(content_hash)
+                key = self._build_cache_key(content_hash)
 
-                if content_hash not in embedding_cache:
-                    missing_texts[content_hash] = chunk.text
+                batch_keys.append(key)
+                if key not in local_cache:
+                    missing_texts[key] = chunk.text
 
-            # 2. Generate embeddings for unique missing texts
+            if missing_texts:
+                cached_embeddings = await self.embedding_cache.get_many(
+                    keys=list(missing_texts.keys())
+                )
+
+                local_cache.update(cached_embeddings)
+                
+                for key in cached_embeddings:
+                    missing_texts.pop(key, None)
+
             if missing_texts:
                 embeddings = await self.embedding_client.embed(
                     texts=list(missing_texts.values())
                 )
+                new_embeddings = dict(
+                    zip(
+                        missing_texts.keys(),
+                        embeddings,
+                        strict=True
+                    )
+                )
+                local_cache.update(new_embeddings)
+                
+                await self.embedding_cache.set_many(
+                    embeddings=new_embeddings
+                )
 
-                for content_hash, embedding in zip(
-                    missing_texts.keys(), embeddings, strict=True
-                ):
-                    embedding_cache[content_hash] = embedding
+            for chunk, key in zip(batch, batch_keys, strict=True):
 
-            # 3. Assign embeddings to original chunks
-            for chunk, content_hash in zip(
-                batch, batch_hashes, strict=True
-            ):
                 embedded_chunks.append(
                     EmbeddedChunk(
                         chunk=chunk,
-                        embedding=embedding_cache[content_hash]
+                        embedding=local_cache[key]
                     )
                 )
 
         return embedded_chunks
+    
+    def _build_cache_key(self, content_hash: str) -> str:
+        return f"embedding:{self.embedding_config_id}:{content_hash}"

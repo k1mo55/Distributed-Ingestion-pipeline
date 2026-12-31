@@ -11,6 +11,8 @@ from .clients.embeddings.tei import TeiClient
 from .clients.vector_db.qdrant import QdrantClient
 from shared.repositories.postgres import PostgresDocumentRepository
 from shared.database.session import Database
+from .clients.cache.redis import RedisEmbeddingCache
+
 load_dotenv()
 
 async def main():
@@ -38,13 +40,18 @@ async def main():
     document_repo = PostgresDocumentRepository(
         session_factory = db.session_factory
     )
+    embedding_cache = RedisEmbeddingCache(
+        url= os.environ["REDIS_URL"]
+    )
     pipeline = IngestionPipeline(
         parser=parser , 
         chunker=chunker ,
         storage=storage ,
         embedding_client= tei_client , 
         vectordb_client=vectordb_client , 
-        document_repository = document_repo
+        document_repository = document_repo,
+        embedding_config_id = os.environ["EMBEDDING_CONFIG_ID"] , 
+        embedding_cache = embedding_cache
     )
     ingestionWorker  = IngestionWorker(
         pipeline=pipeline
